@@ -28,13 +28,16 @@ Für den Dauerbetrieb ohne Mac ist ein echtes HTTPS-Hosting einfacher (z. B. Git
 
 ## Bedienung
 
-- **Singen**: tippen, Ton ~1–2 s halten. Ein Ring zeigt den Fortschritt, der erkannte Ton wird live angezeigt. Nochmal tippen bricht ab.
-- **Grundton wählen**: ohne Singen, Notenraster mit Oktavwahl.
-- **▲ / ▼**: ganzer Zweiklang einen Halbton hoch/runter, mit weichem Gleiten.
-- **‹ Intervall ›**: Intervall schrittweise ändern; Tippen auf den Namen öffnet die Liste (Prime bis Duodezime).
-- **Start/Stop** mit Ein-/Ausblenden, Lautstärkeregler.
-- **⚙︎ Einstellungen** (bleiben gespeichert): Start-Intervall fix (Standard Oktave) oder zufällig, Quantisieren, Klang.
-- Am Mac: Pfeiltasten und Leertaste.
+Keine Texte, nur Zeichen:
+
+- **Portal antippen**: beim ersten Mal singen (Ton ~1–2 s halten, ein Ring zeigt den Fortschritt), danach Start/Stopp mit Ein-/Ausblenden.
+- **Auge oben links**: neuen Grundton singen.
+- **Irgendwo hoch/runter wischen**: ganzer Zweiklang einen Halbton hoch/runter.
+- **Knoten auf der Spirale antippen**: Intervall wählen, von Prime (1) bis Duodezime (12). Schreibweise: k = klein, g = gross, tr = Tritonus, oct = Oktave.
+- **Oben** stehen beide Töne: das Intervall kursiv oben, der Grundton gross darunter.
+- **Im Portal** zeichnen die zwei Töne zusammen eine Lissajous-Figur: einfache Verhältnisse (Oktave, Quinte) ergeben ruhige Schleifen, dissonante unruhige.
+- **Drei Punkte oben rechts**: Grundton von Hand wählen, Start-Intervall (fix oder zufällig), Quantisieren, Klang.
+- Unten: Lautstärke. Am Mac: Pfeiltasten und Leertaste.
 
 ## Klang austauschen
 
@@ -51,7 +54,8 @@ Freie Quellen für Klavier-Einzeltöne: z. B. die University of Iowa Electronic 
 |---|---|
 | `js/granular.js` | Granular-Engine: Körner 80–150 ms, Hann-Hüllkurve, zufällige Position im Ausklang, Lautheit pro Korn normalisiert, Gleiten bei Tonwechsel |
 | `js/pitch.js` | YIN-Tonhöhenerkennung (Mikrofon und Sample-Grundton) |
-| `js/app.js` | Oberfläche, Ablauf, Einstellungen (localStorage), Stummschalter, Wake Lock |
+| `js/app.js` | Oberfläche (Portal, Spirale, Gesten), Ablauf, Einstellungen (localStorage), Stummschalter, Wake Lock |
+| `fonts/` | IM Fell English (SIL Open Font License), lokal für den Offline-Betrieb |
 | `sw.js` | Offline-Cache |
 | `serve.py` | HTTPS-Server fürs WLAN mit eigener CA |
 | `tools/` | Erzeugung von Platzhalter-Samples und Icons |

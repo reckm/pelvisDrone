@@ -1,6 +1,6 @@
 // Service Worker: cacht App und Samples, damit Drone offline läuft.
 // Bei Änderungen an Dateien VERSION erhöhen, damit neu geladen wird.
-const VERSION = 'drone-v1';
+const VERSION = 'drone-v2';
 const SHELL = [
   './',
   'index.html',
@@ -14,6 +14,8 @@ const SHELL = [
   'icons/apple-touch-icon.png',
   'media/keepawake.mp4',
   'samples/samples.json',
+  'fonts/imfell-regular.woff2',
+  'fonts/imfell-italic.woff2',
 ];
 
 self.addEventListener('install', (e) => {

@@ -1,27 +1,30 @@
 import { Drone, midiToFreq, freqToMidi } from './granular.js';
 import { listen, detectBufferPitch } from './pitch.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '2.0.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+const SVGNS = 'http://www.w3.org/2000/svg';
+const app = $('#app');
 
 // ---------- Musik ----------
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B', 'H'];
-const INTERVALS = [
-  [0, 'Prime'], [1, 'kleine Sekunde'], [2, 'grosse Sekunde'], [3, 'kleine Terz'], [4, 'grosse Terz'],
-  [5, 'Quarte'], [6, 'Tritonus'], [7, 'Quinte'], [8, 'kleine Sexte'], [9, 'grosse Sexte'],
-  [10, 'kleine Septime'], [11, 'grosse Septime'], [12, 'Oktave'], [13, 'kleine None'], [14, 'grosse None'],
-  [15, 'kleine Dezime'], [16, 'grosse Dezime'], [17, 'Undezime'], [19, 'Duodezime'],
-];
-const intervalName = (s) => (INTERVALS.find((i) => i[0] === s) || [, `${s} Halbtöne`])[1];
+// Intervall-Kürzel: k = klein, g = gross, tr = Tritonus
+const LABELS = ['1', 'k2', 'g2', 'k3', 'g3', '4', 'tr', '5', 'k6', 'g6', 'k7', 'g7', 'oct', 'k9', 'g9', 'k10', 'g10', '11', 'tr', '12'];
+const MAX_INTERVAL = LABELS.length - 1;
+// Einfache Frequenzverhältnisse (oben:unten) für die Lissajous-Figur – dissonante Intervalle werden unruhiger
+const RATIOS = [[1, 1], [16, 15], [9, 8], [6, 5], [5, 4], [4, 3], [7, 5], [3, 2], [8, 5], [5, 3], [9, 5], [15, 8],
+  [2, 1], [32, 15], [9, 4], [12, 5], [5, 2], [8, 3], [14, 5], [3, 1]];
 const MIN_MIDI = 28, MAX_MIDI = 84;
 
-function noteParts(m) {
+function noteHTML(m, withCents) {
   const n = Math.round(m);
   const cents = Math.round((m - n) * 100);
-  return { name: NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1), cents };
+  const name = NAMES[((n % 12) + 12) % 12];
+  const ct = withCents && cents ? `<span class="ct">${cents > 0 ? '+' : '−'}${Math.abs(cents)}</span>` : '';
+  return `${name}<sub>${Math.floor(n / 12) - 1}</sub>${ct}`;
 }
-const centsText = (c) => (c === 0 ? '' : `${c > 0 ? '+' : '−'}${Math.abs(c)} ct`);
+const noteText = (m) => { const n = Math.round(m); return NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); };
 
 // ---------- Einstellungen ----------
 const DEFAULTS = { intervalMode: 'fixed', fixedInterval: 12, quantize: true, volume: 0.7, manualOctave: 3 };
@@ -29,12 +32,13 @@ const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('drone.settings') || '{}') }; }
   catch { return { ...DEFAULTS }; }
 })();
+if (settings.fixedInterval > MAX_INTERVAL) settings.fixedInterval = 12;
 const save = () => localStorage.setItem('drone.settings', JSON.stringify(settings));
 
 // ---------- Zustand ----------
 const drone = new Drone();
 drone.volume = settings.volume;
-const state = { baseMidi: 48, interval: settings.fixedInterval, listening: null };
+const state = { baseMidi: null, interval: settings.fixedInterval, listening: null, quantized: true };
 
 // ---------- iOS: Stummschalter, Wach halten ----------
 function setSession(type) {
@@ -43,7 +47,6 @@ function setSession(type) {
 let silentEl = null;
 function bypassSilentSwitch() {
   if (navigator.audioSession) { setSession('playback'); return; }
-  // Ältere iOS: ein laufendes <audio>-Element hebt die Web-Audio-Ausgabe in die Medien-Kategorie
   if (!silentEl) {
     const sr = 8000, n = sr / 2, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
     const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -71,7 +74,7 @@ async function setAwake(on) {
       return;
     } catch {}
   }
-  keepVideo.play().catch(() => {}); // Fallback: stummes Inline-Video hält den Bildschirm an
+  keepVideo.play().catch(() => {});
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && wantAwake) setAwake(true);
@@ -87,7 +90,7 @@ async function loadDefaultSamples() {
     ...s, data: await fetch('samples/' + s.file).then((r) => r.arrayBuffer()),
   })));
   await drone.loadSamples(entries);
-  $('#sample-status').textContent = `Standard-Klavier (${entries.length} Samples)`;
+  $('#sample-status').textContent = 'Klavier';
 }
 
 async function loadUserSample() {
@@ -97,7 +100,7 @@ async function loadUserSample() {
   if (!r) return false;
   const meta = JSON.parse(r.headers.get('x-meta') || '{}');
   await drone.loadSamples([{ data: await r.arrayBuffer(), freq: meta.freq, skip: meta.skip ?? 0.3, autoTrim: true }]);
-  $('#sample-status').textContent = `Eigenes Sample: ${meta.name || 'Datei'} · Grundton ${noteParts(freqToMidi(meta.freq)).name}`;
+  $('#sample-status').textContent = `${meta.name || 'eigenes Sample'} · ${noteText(freqToMidi(meta.freq))}`;
   return true;
 }
 
@@ -106,27 +109,24 @@ async function loadSamples() {
   try { if (await loadUserSample()) return; } catch (e) { console.warn(e); }
   await loadDefaultSamples();
 }
-let samplesReady = loadSamples().catch((e) => {
-  console.error(e);
-  $('#listen-msg').textContent = 'Klang konnte nicht geladen werden.';
-});
+const samplesReady = loadSamples().catch((e) => console.error(e));
 
 async function useCustomFile(file) {
   const status = $('#sample-status');
-  status.textContent = 'Lade …';
+  status.textContent = '…';
   try {
     const ab = await file.arrayBuffer();
     const buf = await drone.decode(ab.slice(0));
     const skip = Math.min(0.3, buf.duration * 0.2);
     let freq = detectBufferPitch(buf, skip, Math.min(buf.duration, skip + 3));
     let note = '';
-    if (!freq) { freq = midiToFreq(60); note = ' (nicht erkannt, als C4 angenommen)'; }
+    if (!freq) { freq = midiToFreq(60); note = ' (Grundton nicht erkannt, C4 angenommen)'; }
     await drone.loadSamples([{ data: ab, freq, skip, autoTrim: true }]);
     if ('caches' in window) {
       const c = await caches.open(USER_CACHE);
       await c.put(USER_KEY, new Response(ab, { headers: { 'x-meta': JSON.stringify({ freq, skip, name: file.name }) } }));
     }
-    status.textContent = `Eigenes Sample: ${file.name} · Grundton ${noteParts(freqToMidi(freq)).name}${note}`;
+    status.textContent = `${file.name} · ${noteText(freqToMidi(freq))}${note}`;
     applyFreqs(false);
   } catch (e) {
     console.error(e);
@@ -140,26 +140,111 @@ async function resetSample() {
   applyFreqs(false);
 }
 
-// ---------- Anzeige ----------
-function showScreen(name) {
-  $('#screen-start').hidden = name !== 'start';
-  $('#screen-play').hidden = name !== 'play';
+// ---------- Bühne: Spirale, Punktkranz, Lissajous ----------
+const CX = 195, CY = 195;
+const spiralPos = (k) => {
+  const a = ((90 + 30 * k) * Math.PI) / 180;
+  const r = 112 + 3 * k;
+  return { x: CX + r * Math.cos(a), y: CY + r * Math.sin(a), a, r };
+};
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(SVGNS, name);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent?.appendChild(e);
+  return e;
 }
 
+function buildStage() {
+  let d = '';
+  for (let i = 0; i <= 76; i++) {
+    const p = spiralPos(i / 4);
+    d += `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+  }
+  $('#spiral').setAttribute('d', d);
+
+  const ring = $('#ring');
+  for (let i = 0; i < 48; i++) {
+    const t = (i / 48) * 2 * Math.PI;
+    el('circle', { cx: (CX + 76 * Math.cos(t)).toFixed(1), cy: (CY + 94 * Math.sin(t)).toFixed(1), r: 1.6 }, ring);
+  }
+
+  const nodes = $('#nodes');
+  for (let k = 0; k <= MAX_INTERVAL; k++) {
+    const p = spiralPos(k);
+    const g = el('g', { class: 'node', 'data-k': k }, nodes);
+    el('circle', { class: 'glow', cx: p.x, cy: p.y, r: 20 }, g);
+    el('circle', { class: 'dot', cx: p.x, cy: p.y, r: [0, 5, 7, 12, 19].includes(k) ? 7 : 5 }, g);
+    const at = (lr) => [(CX + lr * Math.cos(p.a)).toFixed(1), (CY + lr * Math.sin(p.a) + 5).toFixed(1)];
+    const t = el('text', {}, g);
+    t.dataset.pos = at(k < 12 ? p.r - 21 : p.r + 20).join(',');
+    t.dataset.sel = at(k < 12 ? p.r - 29 : p.r + 29).join(',');
+    t.textContent = LABELS[k];
+  }
+}
+
+function renderNodes() {
+  $$('.node').forEach((g) => {
+    const k = +g.dataset.k;
+    const sel = k === state.interval && state.baseMidi !== null;
+    g.classList.toggle('sel', sel);
+    g.querySelector('.dot').setAttribute('r', sel ? 12 : [0, 5, 7, 12, 19].includes(k) ? 7 : 5);
+    const t = g.querySelector('text');
+    const [x, y] = (sel ? t.dataset.sel : t.dataset.pos).split(',');
+    t.setAttribute('x', x); t.setAttribute('y', y);
+  });
+}
+
+const liss = $('#liss');
+let lissPhase = 0, lastFrame = 0;
+function drawLiss(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000 || 0);
+  lastFrame = now;
+  lissPhase += dt * 0.35;
+  const [p, q] = RATIOS[state.interval] || [1, 1];
+  const N = 120 + 30 * Math.max(p, q);
+  let d = '';
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * 2 * Math.PI;
+    const x = CX + 42 * Math.sin(p * t + lissPhase);
+    const y = CY + 60 * Math.sin(q * t);
+    d += `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }
+  liss.setAttribute('d', d);
+  if (drone.playing && !document.hidden) requestAnimationFrame(drawLiss);
+  else lissRunning = false;
+}
+let lissRunning = false;
+function startLiss() {
+  if (lissRunning) return;
+  lissRunning = true;
+  lastFrame = performance.now();
+  requestAnimationFrame(drawLiss);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && drone.playing) startLiss(); });
+
+// ---------- Anzeige ----------
 function render() {
-  const b = noteParts(state.baseMidi);
-  const u = noteParts(state.baseMidi + state.interval);
-  $('#note-name').textContent = b.name;
-  $('#note-cents').textContent = centsText(b.cents);
-  $('#int-name').textContent = intervalName(state.interval);
-  $('#upper-name').textContent = `darüber ${u.name}${u.cents ? ' ' + centsText(u.cents) : ''}`;
-  const t = $('#btn-toggle');
-  t.textContent = drone.playing ? 'Stop' : 'Start';
-  t.classList.toggle('off', !drone.playing);
-  $('#screen-play').classList.toggle('paused', !drone.playing);
+  const has = state.baseMidi !== null;
+  app.classList.toggle('idle', !has);
+  app.classList.toggle('paused', has && !drone.playing);
+  if (has && !state.listening) {
+    $('#tone-lower').innerHTML = noteHTML(state.baseMidi, !state.quantized);
+    $('#tone-upper').innerHTML = noteHTML(state.baseMidi + state.interval, false);
+  }
+  renderNodes();
+}
+
+function bump(dir) {
+  for (const id of ['#tone-lower', '#tone-upper']) {
+    const e = $(id);
+    e.style.setProperty('--dy', `${dir > 0 ? -6 : 6}px`);
+    e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump');
+  }
 }
 
 function applyFreqs(glide = true) {
+  if (state.baseMidi === null) return;
   drone.setFreqs(midiToFreq(state.baseMidi), midiToFreq(state.baseMidi + state.interval), glide);
   render();
 }
@@ -170,22 +255,35 @@ function startInterval() {
   return settings.fixedInterval;
 }
 
-/** Neue Session mit gegebenem Grundton. */
-async function begin(midi) {
+function unlockAll() {
+  drone.unlock();
+  bypassSilentSwitch();
+}
+
+async function begin(midi, quantized) {
   state.baseMidi = Math.max(MIN_MIDI, Math.min(MAX_MIDI, midi));
+  state.quantized = quantized;
   state.interval = startInterval();
-  showScreen('play');
   setAwake(true);
   await samplesReady;
   applyFreqs(false);
   drone.start();
+  startLiss();
   render();
 }
 
-/** Im Tipp-Handler: Audio und iOS-Eigenheiten freischalten. */
-function unlockAll() {
-  drone.unlock();
-  bypassSilentSwitch();
+function play() {
+  unlockAll();
+  applyFreqs(false);
+  drone.start();
+  startLiss();
+  setAwake(true);
+  render();
+}
+
+function stop() {
+  drone.stop();
+  render();
 }
 
 async function sing() {
@@ -193,18 +291,15 @@ async function sing() {
   unlockAll();
   setAwake(true);
   if (drone.playing) drone.stop(0.3);
-  showScreen('start');
-  const root = $('#screen-start');
-  const msg = $('#listen-msg');
-  const ring = $('#sing-ring');
   const AC = window.AudioContext || window.webkitAudioContext;
   const lctx = new AC(); // im Tipp erzeugt, damit er auf iOS läuft
   let stream = null;
-  root.classList.add('listening');
-  $('#sing-label').textContent = 'Hört zu …';
-  $('#sing-hint').textContent = 'Tippen zum Abbrechen';
-  msg.textContent = 'Ton singen und halten';
-  ring.style.setProperty('--p', 0);
+  const progress = $('#progress');
+  const lower = $('#tone-lower');
+  app.classList.add('listening');
+  app.classList.add('idle');
+  lower.textContent = '·';
+  progress.style.strokeDasharray = '0 1';
   try {
     setSession('play-and-record');
     stream = await navigator.mediaDevices.getUserMedia({
@@ -213,151 +308,159 @@ async function sing() {
     if (lctx.state !== 'running') await lctx.resume().catch(() => {});
     const l = listen(lctx, stream, {
       onLive: (f, p) => {
-        ring.style.setProperty('--p', p);
-        if (f) {
-          const n = noteParts(freqToMidi(f));
-          msg.textContent = `${n.name} ${centsText(n.cents)}`;
-        }
+        progress.style.strokeDasharray = `${p} 1`;
+        if (f) lower.innerHTML = noteHTML(freqToMidi(f), !settings.quantize);
       },
     });
     state.listening = l;
     const f = await l.promise;
     const m = freqToMidi(f);
     cleanup();
-    begin(settings.quantize ? Math.round(m) : m);
+    begin(settings.quantize ? Math.round(m) : m, settings.quantize);
   } catch (e) {
     cleanup();
-    if (e.message === 'cancelled') msg.textContent = '';
-    else if (e.message === 'timeout') msg.textContent = 'Kein stabiler Ton erkannt. Nochmal tippen und etwas länger halten.';
-    else msg.textContent = 'Kein Mikrofonzugriff. In den Einstellungen erlauben oder Grundton manuell wählen.';
+    render();
+    if (state.baseMidi === null) lower.textContent = '';
+    // Kein Mikrofon: Grundton von Hand wählen
+    if (e.name === 'NotAllowedError' || e.name === 'NotFoundError') openSettings();
   }
   function cleanup() {
     state.listening = null;
     stream?.getTracks().forEach((t) => t.stop());
     lctx.close().catch(() => {});
     setSession('playback');
-    root.classList.remove('listening');
-    $('#sing-label').textContent = 'Singen';
-    $('#sing-hint').textContent = 'Tippen, dann Ton halten';
+    app.classList.remove('listening');
   }
 }
 
-function shift(d, btn) {
-  state.baseMidi = Math.max(MIN_MIDI, Math.min(MAX_MIDI, state.baseMidi + d));
+function shift(d) {
+  if (state.baseMidi === null) return;
+  const next = Math.max(MIN_MIDI, Math.min(MAX_MIDI, state.baseMidi + d));
+  if (next === state.baseMidi) return;
+  state.baseMidi = next;
   applyFreqs(true);
-  if (btn) { btn.classList.add('flash'); setTimeout(() => btn.classList.remove('flash'), 160); }
+  bump(d);
 }
 
-function setInterval_(s) {
-  state.interval = s;
+function chooseInterval(k) {
+  if (state.baseMidi === null) return;
+  state.interval = k;
   applyFreqs(true);
 }
 
-function stepInterval(d) {
-  const list = INTERVALS.map((i) => i[0]);
-  const i = list.indexOf(state.interval);
-  const j = Math.max(0, Math.min(list.length - 1, (i < 0 ? list.indexOf(12) : i) + d));
-  setInterval_(list[j]);
+function portalTap() {
+  if (state.listening) { state.listening.cancel(); return; }
+  if (state.baseMidi === null) { sing(); return; }
+  if (drone.playing) stop(); else play();
 }
 
-function toggle() {
-  unlockAll();
-  if (drone.playing) { drone.stop(); }
-  else { applyFreqs(false); drone.start(); setAwake(true); }
-  render();
+// ---------- Gesten: wischen = Halbton, tippen = Portal / Intervall ----------
+const stage = $('#stage');
+const pointers = new Map();
+let gesture = null;
+
+function toStage(x, y) {
+  const m = stage.getScreenCTM();
+  if (!m) return null;
+  return new DOMPoint(x, y).matrixTransform(m.inverse());
 }
 
-// ---------- Dialoge ----------
-function openDialog(d) { d.showModal(); }
-$$('dialog').forEach((d) => {
-  d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+app.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('button, input, label')) return;
+  pointers.set(e.pointerId, e);
+  // mehrere Finger oder Handballen: ignorieren
+  gesture = pointers.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId } : null;
 });
-
-function buildIntervalGrid() {
-  const g = $('#interval-grid');
-  g.innerHTML = '';
-  for (const [s, name] of INTERVALS) {
-    const b = document.createElement('button');
-    b.innerHTML = `${name}<small>${s} HT</small>`;
-    b.classList.toggle('sel', s === state.interval);
-    b.addEventListener('click', () => { setInterval_(s); $('#dlg-interval').close(); });
-    g.appendChild(b);
+const endPointer = (e) => {
+  pointers.delete(e.pointerId);
+  if (!gesture || gesture.id !== e.pointerId) return;
+  const g = gesture; gesture = null;
+  if (e.type === 'pointercancel') return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y, dt = performance.now() - g.t;
+  if (Math.abs(dy) > 40 && Math.abs(dy) > 1.5 * Math.abs(dx) && dt < 900) {
+    shift(dy < 0 ? 1 : -1);
+    return;
   }
-}
+  if (Math.hypot(dx, dy) > 14) return;
+  const p = toStage(e.clientX, e.clientY);
+  if (!p) return;
+  // Intervall-Knoten zuerst (nächster innerhalb der Reichweite)
+  let best = -1, bestD = 26;
+  for (let k = 0; k <= MAX_INTERVAL; k++) {
+    const s = spiralPos(k);
+    const dd = Math.hypot(s.x - p.x, s.y - p.y);
+    if (dd < bestD) { bestD = dd; best = k; }
+  }
+  if (best >= 0) { unlockAll(); chooseInterval(best); return; }
+  const ex = (p.x - CX) / 80, ey = (p.y - CY) / 98;
+  if (ex * ex + ey * ey <= 1) portalTap();
+};
+app.addEventListener('pointerup', endPointer);
+app.addEventListener('pointercancel', endPointer);
 
-function buildNoteGrid() {
-  const g = $('#note-grid');
-  g.innerHTML = '';
-  $('#oct-label').textContent = `Oktave ${settings.manualOctave}`;
-  NAMES.forEach((n, pc) => {
-    const b = document.createElement('button');
-    b.textContent = n + settings.manualOctave;
-    b.addEventListener('click', () => {
-      unlockAll();
-      $('#dlg-manual').close();
-      begin((settings.manualOctave + 1) * 12 + pc);
-    });
-    g.appendChild(b);
-  });
-}
+// ---------- Einstellungen ----------
+const dlg = $('#dlg-settings');
+function openSettings() { buildSettings(); dlg.showModal(); }
+dlg.addEventListener('click', (e) => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });
 
 function buildSettings() {
+  $('#oct-label').textContent = `Oktave ${settings.manualOctave}`;
+  const ng = $('#note-grid');
+  ng.innerHTML = '';
+  NAMES.forEach((n, pc) => {
+    const b = document.createElement('button');
+    const midi = (settings.manualOctave + 1) * 12 + pc;
+    b.textContent = n;
+    b.classList.toggle('sel', state.baseMidi !== null && Math.round(state.baseMidi) === midi);
+    b.addEventListener('click', () => { unlockAll(); dlg.close(); begin(midi, true); });
+    ng.appendChild(b);
+  });
+
   $$('.seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === settings.intervalMode)));
-  const sel = $('#fixed-interval');
-  if (!sel.options.length) {
-    for (const [s, name] of INTERVALS) sel.add(new Option(name, s));
-  }
-  sel.value = settings.fixedInterval;
-  sel.hidden = settings.intervalMode !== 'fixed';
-  $('#mode-hint').textContent = settings.intervalMode === 'random'
-    ? 'Bei jedem Start ein zufälliges Intervall (kleine Sekunde bis Oktave) – Überraschung.'
-    : 'Dieses Intervall erklingt bei jedem Start.';
+  const ig = $('#fixed-grid');
+  ig.hidden = settings.intervalMode !== 'fixed';
+  ig.innerHTML = '';
+  LABELS.forEach((l, k) => {
+    const b = document.createElement('button');
+    b.textContent = l;
+    b.classList.toggle('sel', k === settings.fixedInterval);
+    b.addEventListener('click', () => { settings.fixedInterval = k; save(); buildSettings(); });
+    ig.appendChild(b);
+  });
   $('#quantize').checked = settings.quantize;
-  $('#app-info').textContent = `Version ${APP_VERSION} · ${navigator.serviceWorker?.controller ? 'offline bereit' : 'online'}`;
+  $('#app-info').textContent = `Pelvis Drone ${APP_VERSION}${navigator.serviceWorker?.controller ? ' · offline bereit' : ''}`;
 }
 
-// ---------- Ereignisse ----------
 $('#btn-sing').addEventListener('click', sing);
-$('#btn-resing').addEventListener('click', sing);
-$('#btn-manual').addEventListener('click', () => { buildNoteGrid(); openDialog($('#dlg-manual')); });
-$('#oct-down').addEventListener('click', () => { settings.manualOctave = Math.max(1, settings.manualOctave - 1); save(); buildNoteGrid(); });
-$('#oct-up').addEventListener('click', () => { settings.manualOctave = Math.min(5, settings.manualOctave + 1); save(); buildNoteGrid(); });
-
-// pointerdown statt click: reagiert sofort, auch bei ungenauem Tippen
-$('#semi-up').addEventListener('pointerdown', (e) => { e.preventDefault(); shift(1, e.currentTarget); });
-$('#semi-down').addEventListener('pointerdown', (e) => { e.preventDefault(); shift(-1, e.currentTarget); });
-$('#int-down').addEventListener('click', () => stepInterval(-1));
-$('#int-up').addEventListener('click', () => stepInterval(1));
-$('#int-name').addEventListener('click', () => { buildIntervalGrid(); openDialog($('#dlg-interval')); });
-$('#btn-toggle').addEventListener('click', toggle);
+$('#btn-settings').addEventListener('click', openSettings);
+$('#oct-down').addEventListener('click', () => { settings.manualOctave = Math.max(1, settings.manualOctave - 1); save(); buildSettings(); });
+$('#oct-up').addEventListener('click', () => { settings.manualOctave = Math.min(5, settings.manualOctave + 1); save(); buildSettings(); });
+$$('.seg button').forEach((b) => b.addEventListener('click', () => { settings.intervalMode = b.dataset.mode; save(); buildSettings(); }));
+$('#quantize').addEventListener('change', (e) => { settings.quantize = e.target.checked; save(); });
+$('#sample-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) useCustomFile(f); e.target.value = ''; });
+$('#sample-reset').addEventListener('click', resetSample);
 
 const vol = $('#volume');
 vol.value = settings.volume;
 vol.addEventListener('input', () => { settings.volume = +vol.value; drone.setVolume(settings.volume); save(); });
 
-$$('.js-settings').forEach((b) => b.addEventListener('click', () => { buildSettings(); openDialog($('#dlg-settings')); }));
-$$('.seg button').forEach((b) => b.addEventListener('click', () => { settings.intervalMode = b.dataset.mode; save(); buildSettings(); }));
-$('#fixed-interval').addEventListener('change', (e) => { settings.fixedInterval = +e.target.value; save(); });
-$('#quantize').addEventListener('change', (e) => { settings.quantize = e.target.checked; save(); });
-$('#sample-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) useCustomFile(f); e.target.value = ''; });
-$('#sample-reset').addEventListener('click', resetSample);
-
 document.addEventListener('keydown', (e) => {
-  if ($('#screen-play').hidden || document.querySelector('dialog[open]')) return;
-  if (e.key === 'ArrowUp') { e.preventDefault(); shift(1, $('#semi-up')); }
-  else if (e.key === 'ArrowDown') { e.preventDefault(); shift(-1, $('#semi-down')); }
-  else if (e.key === 'ArrowRight') stepInterval(1);
-  else if (e.key === 'ArrowLeft') stepInterval(-1);
-  else if (e.key === ' ') { e.preventDefault(); toggle(); }
+  if (dlg.open) return;
+  if (e.key === 'ArrowUp') { e.preventDefault(); shift(1); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); shift(-1); }
+  else if (e.key === 'ArrowRight') chooseInterval(Math.min(MAX_INTERVAL, state.interval + 1));
+  else if (e.key === 'ArrowLeft') chooseInterval(Math.max(0, state.interval - 1));
+  else if (e.key === ' ') { e.preventDefault(); portalTap(); }
 });
 
+buildStage();
+render();
+
 // ---------- Offline ----------
-// Auf localhost (Entwicklung am Mac) kein Service Worker, sonst sieht man Änderungen erst beim zweiten Laden.
 const isDev = ['localhost', '127.0.0.1'].includes(location.hostname);
 if ('serviceWorker' in navigator) {
   if (isDev) navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister()));
   else if (location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
 }
 
-// Für Tests in der Konsole
-window.__drone = { drone, state, settings, begin, shift };
+window.__drone = { drone, state, settings, begin, shift, chooseInterval };
