@@ -1,0 +1,32 @@
+{
+  "samples": [
+    {
+      "file": "piano-C2.wav",
+      "midi": 36,
+      "freq": 65.419,
+      "skip": 0.3,
+      "end": 3.2
+    },
+    {
+      "file": "piano-C3.wav",
+      "midi": 48,
+      "freq": 130.839,
+      "skip": 0.3,
+      "end": 3.2
+    },
+    {
+      "file": "piano-C4.wav",
+      "midi": 60,
+      "freq": 261.678,
+      "skip": 0.3,
+      "end": 3.2
+    },
+    {
+      "file": "piano-C5.wav",
+      "midi": 72,
+      "freq": 523.356,
+      "skip": 0.3,
+      "end": 3.2
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Drone">
+  <meta name="theme-color" content="#16120f">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <title>Drone</title>
+</head>
+<body>
+  <!-- Start -->
+  <main id="screen-start" class="screen">
+    <header class="bar">
+      <span class="brand">Drone</span>
+      <button class="icon-btn js-settings" aria-label="Einstellungen">⚙︎</button>
+    </header>
+    <div class="start-center">
+      <button id="btn-sing" class="sing-btn">
+        <span class="sing-ring" id="sing-ring"></span>
+        <span class="sing-label" id="sing-label">Singen</span>
+        <span class="sing-hint" id="sing-hint">Tippen, dann Ton halten</span>
+      </button>
+      <div id="listen-msg" class="listen-msg" aria-live="polite"></div>
+    </div>
+    <button id="btn-manual" class="text-btn">Grundton wählen</button>
+  </main>
+
+  <!-- Übung -->
+  <main id="screen-play" class="screen" hidden>
+    <header class="bar">
+      <button id="btn-resing" class="pill">Neu singen</button>
+      <button class="icon-btn js-settings" aria-label="Einstellungen">⚙︎</button>
+    </header>
+    <section class="readout">
+      <div class="note-line"><span id="note-name" class="note-name">–</span><span id="note-cents" class="note-cents"></span></div>
+      <div class="interval-row">
+        <button id="int-down" class="step" aria-label="Kleineres Intervall">‹</button>
+        <button id="int-name" class="int-name">–</button>
+        <button id="int-up" class="step" aria-label="Grösseres Intervall">›</button>
+      </div>
+      <div id="upper-name" class="upper-name"></div>
+    </section>
+    <section class="shift">
+      <button id="semi-up" class="shift-btn" aria-label="Halbton hoch"><span class="arrow">▲</span><span class="lbl">Halbton hoch</span></button>
+      <button id="semi-down" class="shift-btn" aria-label="Halbton runter"><span class="arrow">▼</span><span class="lbl">Halbton runter</span></button>
+    </section>
+    <footer class="controls">
+      <label class="vol"><span aria-hidden="true">🔈</span><input id="volume" type="range" min="0" max="1" step="0.01" aria-label="Lautstärke"><span aria-hidden="true">🔊</span></label>
+      <button id="btn-toggle" class="toggle">Stop</button>
+    </footer>
+  </main>
+
+  <!-- Intervallwahl -->
+  <dialog id="dlg-interval" class="sheet">
+    <h2>Intervall</h2>
+    <div id="interval-grid" class="grid"></div>
+    <button class="close-btn" data-close>Schliessen</button>
+  </dialog>
+
+  <!-- Grundton manuell -->
+  <dialog id="dlg-manual" class="sheet">
+    <h2>Grundton wählen</h2>
+    <div class="octave-row">
+      <button id="oct-down" class="step" aria-label="Oktave tiefer">‹</button>
+      <span id="oct-label" class="oct-label">Oktave 3</span>
+      <button id="oct-up" class="step" aria-label="Oktave höher">›</button>
+    </div>
+    <div id="note-grid" class="grid notes"></div>
+    <button class="close-btn" data-close>Abbrechen</button>
+  </dialog>
+
+  <!-- Einstellungen -->
+  <dialog id="dlg-settings" class="sheet">
+    <h2>Einstellungen</h2>
+    <div class="field">
+      <div class="field-label">Start-Intervall</div>
+      <div class="seg" role="radiogroup">
+        <button data-mode="fixed" role="radio">Fix</button>
+        <button data-mode="random" role="radio">Zufällig</button>
+      </div>
+      <select id="fixed-interval" aria-label="Festes Start-Intervall"></select>
+      <p class="hint" id="mode-hint"></p>
+    </div>
+    <div class="field row">
+      <div>
+        <div class="field-label">Quantisieren</div>
+        <p class="hint">An: gesungenen Ton auf den nächsten Halbton runden (A = 440 Hz). Aus: exakte Frequenz.</p>
+      </div>
+      <input id="quantize" type="checkbox" class="switch" aria-label="Quantisieren">
+    </div>
+    <div class="field">
+      <div class="field-label">Klang</div>
+      <p class="hint" id="sample-status">Standard-Klavier</p>
+      <div class="btn-row">
+        <label class="small-btn">Eigenes Sample laden<input id="sample-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" hidden></label>
+        <button id="sample-reset" class="small-btn">Standard</button>
+      </div>
+    </div>
+    <p class="hint small" id="app-info"></p>
+    <button class="close-btn" data-close>Fertig</button>
+  </dialog>
+
+  <video id="keepawake" src="media/keepawake.mp4" muted playsinline loop hidden></video>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

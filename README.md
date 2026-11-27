@@ -1,0 +1,63 @@
+# Drone – Stimmarbeit
+
+PWA fürs iPhone: Ton singen → stehender Zweiklang (Grundton + Intervall) aus einem granular gedehnten Klaviersample.
+
+## Starten am Mac
+
+```bash
+python3 serve.py
+```
+
+Der Server zeigt die Adresse an, z. B. `https://192.168.0.96:8443/`. Mikrofon und Offline-Betrieb brauchen HTTPS, darum erzeugt `serve.py` beim ersten Start eine eigene kleine Zertifizierungsstelle in `.cert/` (nicht weitergeben, `ca.key` bleibt auf dem Mac).
+
+Nur am Mac testen geht auch ohne HTTPS: `python3 -m http.server 8765`, dann `http://localhost:8765`. Auf localhost ist der Service Worker abgeschaltet, damit Änderungen sofort sichtbar sind.
+
+## Einrichten auf dem iPhone (einmalig)
+
+1. iPhone im selben WLAN. In Safari `https://<IP>:8443/ca.crt` öffnen (Warnung „nicht sicher“ wegtippen: Details → Website besuchen) → Profil laden.
+2. Einstellungen → Allgemein → VPN und Geräteverwaltung → „Drone Local CA“ → Installieren.
+3. Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → „Drone Local CA“ einschalten.
+4. In Safari `https://<IP>:8443/` öffnen → Teilen → „Zum Home-Bildschirm“.
+5. App vom Homescreen einmal öffnen, solange der Mac-Server läuft: Dann ist alles im Cache, und die App läuft danach auch offline.
+
+Ändert sich die IP des Macs, erzeugt `serve.py` automatisch ein neues Serverzertifikat (die CA bleibt gleich). Updates der App kommen beim übernächsten Öffnen an (erst wird im Hintergrund geladen). Wer sie sofort will: in `sw.js` die `VERSION` erhöhen.
+
+Für den Dauerbetrieb ohne Mac ist ein echtes HTTPS-Hosting einfacher (z. B. GitHub Pages oder Netlify): den Ordner hochladen, fertig, keine CA nötig.
+
+## Bedienung
+
+- **Singen**: tippen, Ton ~1–2 s halten. Ein Ring zeigt den Fortschritt, der erkannte Ton wird live angezeigt. Nochmal tippen bricht ab.
+- **Grundton wählen**: ohne Singen, Notenraster mit Oktavwahl.
+- **▲ / ▼**: ganzer Zweiklang einen Halbton hoch/runter, mit weichem Gleiten.
+- **‹ Intervall ›**: Intervall schrittweise ändern; Tippen auf den Namen öffnet die Liste (Prime bis Duodezime).
+- **Start/Stop** mit Ein-/Ausblenden, Lautstärkeregler.
+- **⚙︎ Einstellungen** (bleiben gespeichert): Start-Intervall fix (Standard Oktave) oder zufällig, Quantisieren, Klang.
+- Am Mac: Pfeiltasten und Leertaste.
+
+## Klang austauschen
+
+Die mitgelieferten Samples in `samples/` sind **synthetische Platzhalter** (erzeugt mit `node tools/make_samples.mjs`, ohne Download). Für echtes Klavier zwei Wege:
+
+- **Dateien ersetzen**: eigene WAV/MP3s nach `samples/` legen und `samples/samples.json` anpassen: pro Datei `file`, `midi` (Grundton, z. B. 48 = C3), optional `freq` (exakte Hz), `skip` (Sekunden Anschlag, die übersprungen werden) und `end` (Ende des nutzbaren Ausklangs). Mehrere Samples über die Lagen verteilt vermeiden Verfärbung. Danach in `sw.js` die `VERSION` erhöhen.
+- **In der App**: Einstellungen → „Eigenes Sample laden“. Der Grundton wird automatisch erkannt, das Sample wird auf dem Gerät gespeichert. „Standard“ setzt zurück.
+
+Freie Quellen für Klavier-Einzeltöne: z. B. die University of Iowa Electronic Music Studios (Musical Instrument Samples) oder das Salamander Grand Piano (CC-BY).
+
+## Aufbau
+
+| Datei | Inhalt |
+|---|---|
+| `js/granular.js` | Granular-Engine: Körner 80–150 ms, Hann-Hüllkurve, zufällige Position im Ausklang, Lautheit pro Korn normalisiert, Gleiten bei Tonwechsel |
+| `js/pitch.js` | YIN-Tonhöhenerkennung (Mikrofon und Sample-Grundton) |
+| `js/app.js` | Oberfläche, Ablauf, Einstellungen (localStorage), Stummschalter, Wake Lock |
+| `sw.js` | Offline-Cache |
+| `serve.py` | HTTPS-Server fürs WLAN mit eigener CA |
+| `tools/` | Erzeugung von Platzhalter-Samples und Icons |
+
+## Auf dem iPhone zu prüfen
+
+Diese Punkte lassen sich nur am Gerät testen:
+
+- **Stummschalter**: Ab iOS 17 wird `navigator.audioSession.type = 'playback'` gesetzt, ältere iOS nutzen ein stilles `<audio>`-Element. Prüfen, ob der Drone im Lautlos-Modus hörbar ist.
+- **Nach dem Singen**: iOS schaltet bei Mikrofonbetrieb manchmal auf den Hörer (leise). Die App stoppt das Mikrofon und setzt danach wieder auf Wiedergabe. Prüfen, ob der Drone danach über den Lautsprecher in normaler Lautstärke kommt.
+- **Bildschirm wach**: Wake Lock API, Fallback mit stummem Video. In der Homescreen-App funktioniert Wake Lock erst ab iOS 18.4 zuverlässig.
