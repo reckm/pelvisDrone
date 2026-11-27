@@ -1,7 +1,7 @@
 import { Drone, midiToFreq, freqToMidi } from './granular.js';
 import { listen, detectBufferPitch } from './pitch.js';
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -266,6 +266,7 @@ async function begin(midi, quantized) {
   state.interval = startInterval();
   setAwake(true);
   await samplesReady;
+  if (drone.ctx.state !== 'running') drone.ctx.resume().catch(() => {});
   applyFreqs(false);
   drone.start();
   startLiss();
@@ -299,7 +300,9 @@ async function sing() {
   app.classList.add('listening');
   app.classList.add('idle');
   lower.textContent = '·';
+  const eyeRing = $('#eye-ring');
   progress.style.strokeDasharray = '0 1';
+  eyeRing.style.strokeDasharray = '0 1';
   try {
     setSession('play-and-record');
     stream = await navigator.mediaDevices.getUserMedia({
@@ -309,12 +312,15 @@ async function sing() {
     const l = listen(lctx, stream, {
       onLive: (f, p) => {
         progress.style.strokeDasharray = `${p} 1`;
+        eyeRing.style.strokeDasharray = `${p} 1`;
         if (f) lower.innerHTML = noteHTML(freqToMidi(f), !settings.quantize);
       },
     });
     state.listening = l;
     const f = await l.promise;
     const m = freqToMidi(f);
+    // Solange das Mikrofon offen ist, darf iOS den Audio-Ausgang sicher starten
+    drone.ctx?.resume().catch(() => {});
     cleanup();
     begin(settings.quantize ? Math.round(m) : m, settings.quantize);
   } catch (e) {
@@ -355,9 +361,11 @@ function portalTap() {
 }
 
 // ---------- Gesten: wischen = Halbton, tippen = Portal / Intervall ----------
+// Auf dem iPhone über Touch-Events: Nur touchend zählt für iOS als echtes Antippen (Audio-Freigabe),
+// und preventDefault verhindert Doppeltipp-Zoom und Scrollen.
 const stage = $('#stage');
-const pointers = new Map();
 let gesture = null;
+const isControl = (t) => t.closest && t.closest('button, input, label, dialog');
 
 function toStage(x, y) {
   const m = stage.getScreenCTM();
@@ -365,24 +373,19 @@ function toStage(x, y) {
   return new DOMPoint(x, y).matrixTransform(m.inverse());
 }
 
-app.addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button, input, label')) return;
-  pointers.set(e.pointerId, e);
-  // mehrere Finger oder Handballen: ignorieren
-  gesture = pointers.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId } : null;
-});
-const endPointer = (e) => {
-  pointers.delete(e.pointerId);
-  if (!gesture || gesture.id !== e.pointerId) return;
+function gestureStart(x, y) { gesture = { x, y, t: performance.now() }; }
+
+function gestureEnd(x, y) {
+  if (!gesture) return;
   const g = gesture; gesture = null;
-  if (e.type === 'pointercancel') return;
-  const dx = e.clientX - g.x, dy = e.clientY - g.y, dt = performance.now() - g.t;
+  const dx = x - g.x, dy = y - g.y, dt = performance.now() - g.t;
   if (Math.abs(dy) > 40 && Math.abs(dy) > 1.5 * Math.abs(dx) && dt < 900) {
+    unlockAll();
     shift(dy < 0 ? 1 : -1);
     return;
   }
-  if (Math.hypot(dx, dy) > 14) return;
-  const p = toStage(e.clientX, e.clientY);
+  if (Math.hypot(dx, dy) > 16) return;
+  const p = toStage(x, y);
   if (!p) return;
   // Intervall-Knoten zuerst (nächster innerhalb der Reichweite)
   let best = -1, bestD = 26;
@@ -394,9 +397,30 @@ const endPointer = (e) => {
   if (best >= 0) { unlockAll(); chooseInterval(best); return; }
   const ex = (p.x - CX) / 80, ey = (p.y - CY) / 98;
   if (ex * ex + ey * ey <= 1) portalTap();
-};
-app.addEventListener('pointerup', endPointer);
-app.addEventListener('pointercancel', endPointer);
+}
+
+app.addEventListener('touchstart', (e) => {
+  if (isControl(e.target)) return;
+  e.preventDefault();
+  // mehrere Finger oder Handballen: ignorieren
+  if (e.touches.length === 1) gestureStart(e.touches[0].clientX, e.touches[0].clientY);
+  else gesture = null;
+}, { passive: false });
+app.addEventListener('touchmove', (e) => { if (!isControl(e.target)) e.preventDefault(); }, { passive: false });
+app.addEventListener('touchend', (e) => {
+  if (isControl(e.target)) return;
+  e.preventDefault();
+  if (e.touches.length) { gesture = null; return; }
+  const t = e.changedTouches[0];
+  gestureEnd(t.clientX, t.clientY);
+}, { passive: false });
+app.addEventListener('touchcancel', () => { gesture = null; });
+// Maus (Mac)
+app.addEventListener('mousedown', (e) => { if (!isControl(e.target)) gestureStart(e.clientX, e.clientY); });
+app.addEventListener('mouseup', (e) => { if (!isControl(e.target)) gestureEnd(e.clientX, e.clientY); });
+// Zoom-Gesten von Safari unterdrücken
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => e.preventDefault());
 
 // ---------- Einstellungen ----------
 const dlg = $('#dlg-settings');
