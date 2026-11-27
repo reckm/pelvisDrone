@@ -2,6 +2,8 @@
 
 PWA fürs iPhone: Ton singen → stehender Zweiklang (Grundton + Intervall) aus einem granular gedehnten Klaviersample.
 
+**Live:** https://reckm.github.io/pelvisDrone/ – in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Einmal mit Internet öffnen, danach läuft die App offline. Updates: Änderungen pushen und in `sw.js` die `VERSION` erhöhen.
+
 ## Starten am Mac
 
 ```bash
