@@ -1,7 +1,7 @@
 import { Drone, midiToFreq, freqToMidi } from './granular.js';
 import { listen, detectBufferPitch } from './pitch.js';
 
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -10,11 +10,12 @@ const app = $('#app');
 // ---------- Musik ----------
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B', 'H'];
 // Intervall-Kürzel: k = klein, g = gross, tr = Tritonus
-const LABELS = ['1', 'k2', 'g2', 'k3', 'g3', '4', 'tr', '5', 'k6', 'g6', 'k7', 'g7', 'oct', 'k9', 'g9', 'k10', 'g10', '11', 'tr', '12'];
+const LABELS = ['1', 'k2', 'g2', 'k3', 'g3', '4', 'tr', '5', 'k6', 'g6', 'k7', 'g7', 'oct', 'k9', 'g9', 'k10', 'g10', '11', 'tr', '12', 'k13', 'g13', 'k14', 'g14', '2oct'];
 const MAX_INTERVAL = LABELS.length - 1;
 // Einfache Frequenzverhältnisse (oben:unten) für die Lissajous-Figur – dissonante Intervalle werden unruhiger
 const RATIOS = [[1, 1], [16, 15], [9, 8], [6, 5], [5, 4], [4, 3], [7, 5], [3, 2], [8, 5], [5, 3], [9, 5], [15, 8],
-  [2, 1], [32, 15], [9, 4], [12, 5], [5, 2], [8, 3], [14, 5], [3, 1]];
+  [2, 1], [32, 15], [9, 4], [12, 5], [5, 2], [8, 3], [14, 5], [3, 1],
+  [16, 5], [10, 3], [18, 5], [15, 4], [4, 1]];
 const MIN_MIDI = 28, MAX_MIDI = 84;
 
 function noteHTML(m, withCents) {
@@ -38,7 +39,7 @@ const save = () => localStorage.setItem('drone.settings', JSON.stringify(setting
 // ---------- Zustand ----------
 const drone = new Drone();
 drone.volume = settings.volume;
-const state = { baseMidi: null, interval: settings.fixedInterval, listening: null, quantized: true };
+const state = { baseMidi: null, interval: settings.fixedInterval, listening: null, lctx: null, quantized: true };
 
 // ---------- iOS: Stummschalter, Wach halten ----------
 function setSession(type) {
@@ -46,7 +47,7 @@ function setSession(type) {
 }
 let silentEl = null;
 function bypassSilentSwitch() {
-  if (navigator.audioSession) { setSession('playback'); return; }
+  if (navigator.audioSession) { if (!app.classList.contains('listening')) setSession('playback'); return; }
   if (!silentEl) {
     const sr = 8000, n = sr / 2, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
     const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
@@ -142,9 +143,10 @@ async function resetSample() {
 
 // ---------- Bühne: Spirale, Punktkranz, Lissajous ----------
 const CX = 195, CY = 195;
+const BIG = [0, 5, 7, 12, 19, 24];
 const spiralPos = (k) => {
   const a = ((90 + 30 * k) * Math.PI) / 180;
-  const r = 112 + 3 * k;
+  const r = 112 + 2.4 * k;
   return { x: CX + r * Math.cos(a), y: CY + r * Math.sin(a), a, r };
 };
 
@@ -157,7 +159,7 @@ function el(name, attrs, parent) {
 
 function buildStage() {
   let d = '';
-  for (let i = 0; i <= 76; i++) {
+  for (let i = 0; i <= MAX_INTERVAL * 4 + 4; i++) {
     const p = spiralPos(i / 4);
     d += `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
   }
@@ -174,11 +176,17 @@ function buildStage() {
     const p = spiralPos(k);
     const g = el('g', { class: 'node', 'data-k': k }, nodes);
     el('circle', { class: 'glow', cx: p.x, cy: p.y, r: 20 }, g);
-    el('circle', { class: 'dot', cx: p.x, cy: p.y, r: [0, 5, 7, 12, 19].includes(k) ? 7 : 5 }, g);
+    el('circle', { class: 'dot', cx: p.x, cy: p.y, r: BIG.includes(k) ? 7 : 5 }, g);
     const at = (lr) => [(CX + lr * Math.cos(p.a)).toFixed(1), (CY + lr * Math.sin(p.a) + 5).toFixed(1)];
     const t = el('text', {}, g);
-    t.dataset.pos = at(k < 12 ? p.r - 21 : p.r + 20).join(',');
-    t.dataset.sel = at(k < 12 ? p.r - 29 : p.r + 29).join(',');
+    if (k === 12) {
+      // Oktave liegt zwischen Prime und Doppeloktave: Beschriftung seitlich
+      t.dataset.pos = [(p.x + 22).toFixed(1), (p.y + 5).toFixed(1)].join(',');
+      t.dataset.sel = [(p.x + 34).toFixed(1), (p.y + 6).toFixed(1)].join(',');
+    } else {
+      t.dataset.pos = at(k < 12 ? p.r - 21 : p.r + 20).join(',');
+      t.dataset.sel = at(k < 12 ? p.r - 29 : p.r + 29).join(',');
+    }
     t.textContent = LABELS[k];
   }
 }
@@ -188,7 +196,7 @@ function renderNodes() {
     const k = +g.dataset.k;
     const sel = k === state.interval && state.baseMidi !== null;
     g.classList.toggle('sel', sel);
-    g.querySelector('.dot').setAttribute('r', sel ? 12 : [0, 5, 7, 12, 19].includes(k) ? 7 : 5);
+    g.querySelector('.dot').setAttribute('r', sel ? 12 : BIG.includes(k) ? 7 : 5);
     const t = g.querySelector('text');
     const [x, y] = (sel ? t.dataset.sel : t.dataset.pos).split(',');
     t.setAttribute('x', x); t.setAttribute('y', y);
@@ -287,13 +295,16 @@ function stop() {
   render();
 }
 
-async function sing() {
-  if (state.listening) { state.listening.cancel(); return; }
+// auto: beim Öffnen der App ohne Tipp – länger warten, bei Fehlern still bleiben
+async function sing({ auto = false } = {}) {
+  if (state.listening) { if (!auto) state.listening.cancel(); return; }
+  if (auto && dlg.open) return;
   unlockAll();
   setAwake(true);
   if (drone.playing) drone.stop(0.3);
   const AC = window.AudioContext || window.webkitAudioContext;
   const lctx = new AC(); // im Tipp erzeugt, damit er auf iOS läuft
+  state.lctx = lctx;
   let stream = null;
   const progress = $('#progress');
   const lower = $('#tone-lower');
@@ -310,6 +321,7 @@ async function sing() {
     });
     if (lctx.state !== 'running') await lctx.resume().catch(() => {});
     const l = listen(lctx, stream, {
+      timeout: auto ? 90000 : 9000,
       onLive: (f, p) => {
         progress.style.strokeDasharray = `${p} 1`;
         eyeRing.style.strokeDasharray = `${p} 1`;
@@ -328,10 +340,11 @@ async function sing() {
     render();
     if (state.baseMidi === null) lower.textContent = '';
     // Kein Mikrofon: Grundton von Hand wählen
-    if (e.name === 'NotAllowedError' || e.name === 'NotFoundError') openSettings();
+    if (!auto && (e.name === 'NotAllowedError' || e.name === 'NotFoundError')) openSettings();
   }
   function cleanup() {
     state.listening = null;
+    state.lctx = null;
     stream?.getTracks().forEach((t) => t.stop());
     lctx.close().catch(() => {});
     setSession('playback');
@@ -355,8 +368,14 @@ function chooseInterval(k) {
 }
 
 function portalTap() {
-  if (state.listening) { state.listening.cancel(); return; }
+  if (state.listening) {
+    if (state.lctx && state.lctx.state !== 'running') state.lctx.resume().catch(() => {});
+    else state.listening.cancel();
+    return;
+  }
   if (state.baseMidi === null) { sing(); return; }
+  // Ton gestartet, aber iOS hat die Ausgabe noch nicht freigegeben: jetzt freigeben
+  if (drone.playing && drone.ctx.state !== 'running') { unlockAll(); return; }
   if (drone.playing) stop(); else play();
 }
 
@@ -412,6 +431,7 @@ app.addEventListener('touchend', (e) => {
   e.preventDefault();
   if (e.touches.length) { gesture = null; return; }
   const t = e.changedTouches[0];
+  if (state.lctx && state.lctx.state !== 'running') state.lctx.resume().catch(() => {});
   gestureEnd(t.clientX, t.clientY);
 }, { passive: false });
 app.addEventListener('touchcancel', () => { gesture = null; });
@@ -479,6 +499,13 @@ document.addEventListener('keydown', (e) => {
 
 buildStage();
 render();
+
+// Jede Session beginnt mit Singen: gleich beim Öffnen zuhören
+sing({ auto: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { state.listening?.cancel(); return; }
+  if (!drone.playing) sing({ auto: true });
+});
 
 // ---------- Offline ----------
 const isDev = ['localhost', '127.0.0.1'].includes(location.hostname);
