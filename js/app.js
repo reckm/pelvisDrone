@@ -1,7 +1,7 @@
 import { Drone, midiToFreq, freqToMidi } from './granular.js';
 import { listen, detectBufferPitch } from './pitch.js';
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -299,7 +299,19 @@ function stop() {
 
 // auto: beim Öffnen der App ohne Tipp – länger warten, bei Fehlern still bleiben
 async function sing({ auto = false } = {}) {
-  if (state.listening) { if (!auto) state.listening.cancel(); return; }
+  if (state.lctx) {
+    if (auto) return;
+    // Beim Öffnen ohne Tipp gestartet: iOS liefert erst nach einer Berührung Mikrofon-Daten.
+    // Der erste Tipp aufs Auge gibt das Zuhören frei, statt es abzubrechen; erst ein weiterer bricht ab.
+    if (state.autoListen || state.lctx.state !== 'running') {
+      state.autoListen = false;
+      wakeListening();
+      unlockAll();
+      return;
+    }
+    state.listening?.cancel();
+    return;
+  }
   if (auto && dlg.open) return;
   unlockAll();
   setAwake(true);
@@ -307,6 +319,7 @@ async function sing({ auto = false } = {}) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const lctx = new AC(); // im Tipp erzeugt, damit er auf iOS läuft
   state.lctx = lctx;
+  state.autoListen = auto;
   let stream = null;
   const progress = $('#progress');
   const lower = $('#tone-lower');
@@ -321,7 +334,11 @@ async function sing({ auto = false } = {}) {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-    if (lctx.state !== 'running') await lctx.resume().catch(() => {});
+    // nicht warten: ohne Tipp bleibt resume() auf iOS hängen, bis jemand den Bildschirm berührt
+    const showWaiting = () => app.classList.toggle('waiting', state.lctx === lctx && lctx.state !== 'running');
+    lctx.onstatechange = showWaiting;
+    showWaiting();
+    if (lctx.state !== 'running') lctx.resume().catch(() => {});
     const l = listen(lctx, stream, {
       timeout: auto ? 90000 : 9000,
       onLive: (f, p) => {
@@ -347,12 +364,21 @@ async function sing({ auto = false } = {}) {
   function cleanup() {
     state.listening = null;
     state.lctx = null;
+    state.autoListen = false;
+    app.classList.remove('waiting');
     stream?.getTracks().forEach((t) => t.stop());
     lctx.close().catch(() => {});
     setSession('playback');
     app.classList.remove('listening');
   }
 }
+
+// Zuhören freigeben, falls iOS den Mikrofon-Kontext noch angehalten hat
+function wakeListening() {
+  if (state.lctx && state.lctx.state !== 'running') state.lctx.resume().catch(() => {});
+}
+// Jede Berührung irgendwo (auch auf Knöpfen) gibt ein wartendes Zuhören frei
+for (const ev of ['touchend', 'click']) document.addEventListener(ev, wakeListening, { capture: true });
 
 function shift(d) {
   if (state.baseMidi === null) return;
@@ -370,11 +396,8 @@ function chooseInterval(k) {
 }
 
 function portalTap() {
-  if (state.listening) {
-    if (state.lctx && state.lctx.state !== 'running') state.lctx.resume().catch(() => {});
-    else state.listening.cancel();
-    return;
-  }
+  // Zuhören läuft: gleiche Logik wie das Auge (erst freigeben, dann abbrechen)
+  if (state.lctx) { sing(); return; }
   if (state.baseMidi === null) { sing(); return; }
   // Ton gestartet, aber iOS hat die Ausgabe noch nicht freigegeben: jetzt freigeben
   if (drone.playing && drone.ctx.state !== 'running') { unlockAll(); return; }

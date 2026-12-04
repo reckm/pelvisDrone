@@ -50,6 +50,9 @@ svg path, svg circle, svg ellipse { vector-effect: non-scaling-stroke; }
 .eye-ring .track { stroke: var(--line); }
 .eye-ring .bar { stroke: var(--apricot); stroke-dasharray: 0 1; transition: stroke-dasharray .15s linear; }
 .listening #btn-sing svg.eye-ring { opacity: 1; animation: breathe 2.4s ease-in-out infinite; }
+/* Mikrofon offen, aber iOS wartet noch auf eine Berührung: Auge lädt zum Antippen ein */
+.waiting #btn-sing { animation: nudge 1.6s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: scale(1.08); border-color: var(--apricot); } }
 @keyframes breathe { 50% { filter: drop-shadow(0 0 6px #DFA68899); } }
 html { touch-action: manipulation; }
 
