@@ -1,3 +1,5 @@
+import { Steady } from './steady.js';
+
 // Granular-Drone: erzeugt aus dem Ausklang eines Klaviersamples einen stehenden Ton.
 // Viele kurze, überlappende Körner (80–150 ms) mit Hann-Hüllkurve und zufälliger Leseposition.
 
@@ -9,6 +11,7 @@ const TICK_MS = 25;
 const GLIDE = 0.22;          // s, Übergang bei Halbtonschritt
 const TARGET_RMS = 0.16;
 const CURVE_LEN = 64;
+const SOUND_FADE = 0.5;      // s, Überblendung beim Wechsel körnig ↔ ruhig
 
 const HANN = (() => {
   const c = new Float32Array(CURVE_LEN);
@@ -92,6 +95,9 @@ export class Drone {
     this.playing = false;
     this._stopTimeout = null;
     this.volume = 0.7;
+    this.sound = 'grain';      // 'grain' (Granular) oder 'steady' (Sägezahn + Tiefpass)
+    this.brightness = 0.5;
+    this._grainsUntil = 0;
   }
 
   /** Erzeugt den AudioContext (startet auf iOS 'suspended', bis unlock() im Tipp läuft). */
@@ -107,6 +113,15 @@ export class Drone {
       this.comp.attack.value = 0.05; this.comp.release.value = 0.4;
       this.master.connect(this.vol).connect(this.comp).connect(ctx.destination);
       this.voices = [new Voice(this, 1.0), new Voice(this, 0.82)];
+      // zwei Klangquellen, je mit eigenem Bus zum Überblenden
+      this.grainBus = ctx.createGain();
+      this.steadyBus = ctx.createGain();
+      this.grainBus.gain.value = this.sound === 'grain' ? 1 : 0;
+      this.steadyBus.gain.value = this.sound === 'steady' ? 1 : 0;
+      this.grainBus.connect(this.master);
+      this.steadyBus.connect(this.master);
+      this.steady = new Steady(ctx, this.steadyBus);
+      this.steady.setBrightness(this.brightness);
     }
     return this.ctx;
   }
@@ -132,7 +147,28 @@ export class Drone {
 
   decode(ab) { return this._decode(ab); }
 
-  get ready() { return this.samples.length > 0; }
+  get ready() { return this.sound === 'steady' || this.samples.length > 0; }
+
+  /** Klang wählen: 'grain' oder 'steady'. Blendet weich über, auch während der Ton läuft. */
+  setSound(sound) {
+    if (sound === this.sound) return;
+    this.sound = sound;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const fade = this.playing ? SOUND_FADE : 0.02;
+    for (const [bus, on] of [[this.grainBus, sound === 'grain'], [this.steadyBus, sound === 'steady']]) {
+      bus.gain.cancelScheduledValues(now);
+      bus.gain.setValueAtTime(bus.gain.value, now);
+      bus.gain.setTargetAtTime(on ? 1 : 0, now, fade / 4);
+    }
+    // Körner beim Ausblenden noch weiterlaufen lassen
+    if (sound === 'steady') this._grainsUntil = now + fade * 1.5;
+  }
+
+  setBrightness(b) {
+    this.brightness = b;
+    this.steady?.setBrightness(b);
+  }
 
   setVolume(v) {
     this.volume = v;
@@ -145,6 +181,7 @@ export class Drone {
     const g = glide && this.playing ? GLIDE : 0;
     this.voices[0].setFreq(lower, g);
     this.voices[1].setFreq(upper, g);
+    this.steady.setFreqs(lower, upper, g);
   }
 
   start(fade = 1.8) {
@@ -187,6 +224,7 @@ export class Drone {
   _tick() {
     const ctx = this.ctx;
     const horizon = ctx.currentTime + LOOKAHEAD;
+    if (!this.samples.length || (this.sound !== 'grain' && ctx.currentTime > this._grainsUntil)) return;
     for (const v of this.voices) {
       // nach einer Pause (z. B. Hintergrund) nicht alle verpassten Körner nachholen
       if (v.next < ctx.currentTime - 0.05) v.next = ctx.currentTime + 0.01;
@@ -222,7 +260,7 @@ export class Drone {
       p.pan.value = (Math.random() * 2 - 1) * 0.35;
       node = node.connect(p);
     }
-    node.connect(this.master);
+    node.connect(this.grainBus);
     src.start(t, off);
     src.stop(t + dur + 0.01);
   }

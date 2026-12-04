@@ -1,7 +1,7 @@
 import { Drone, midiToFreq, freqToMidi } from './granular.js';
 import { listen, detectBufferPitch } from './pitch.js';
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -28,7 +28,7 @@ function noteHTML(m, withCents) {
 const noteText = (m) => { const n = Math.round(m); return NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); };
 
 // ---------- Einstellungen ----------
-const DEFAULTS = { intervalMode: 'fixed', fixedInterval: 12, quantize: true, volume: 0.7, manualOctave: 3 };
+const DEFAULTS = { intervalMode: 'fixed', fixedInterval: 12, quantize: true, volume: 0.7, manualOctave: 3, sound: 'grain', brightness: 0.5 };
 const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('drone.settings') || '{}') }; }
   catch { return { ...DEFAULTS }; }
@@ -39,6 +39,8 @@ const save = () => localStorage.setItem('drone.settings', JSON.stringify(setting
 // ---------- Zustand ----------
 const drone = new Drone();
 drone.volume = settings.volume;
+drone.sound = settings.sound === 'steady' ? 'steady' : 'grain';
+drone.brightness = settings.brightness;
 const state = { baseMidi: null, interval: settings.fixedInterval, listening: null, lctx: null, quantized: true };
 
 // ---------- iOS: Stummschalter, Wach halten ----------
@@ -460,7 +462,7 @@ function buildSettings() {
     ng.appendChild(b);
   });
 
-  $$('.seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === settings.intervalMode)));
+  $$('#interval-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === settings.intervalMode)));
   const ig = $('#fixed-grid');
   ig.hidden = settings.intervalMode !== 'fixed';
   ig.innerHTML = '';
@@ -472,6 +474,10 @@ function buildSettings() {
     ig.appendChild(b);
   });
   $('#quantize').checked = settings.quantize;
+  $$('#sound-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.sound === settings.sound)));
+  $('#grain-opts').hidden = settings.sound !== 'grain';
+  $('#steady-opts').hidden = settings.sound !== 'steady';
+  $('#brightness').value = settings.brightness;
   $('#app-info').textContent = `Pelvis Drone ${APP_VERSION}${navigator.serviceWorker?.controller ? ' · offline bereit' : ''}`;
 }
 
@@ -479,7 +485,14 @@ $('#btn-sing').addEventListener('click', sing);
 $('#btn-settings').addEventListener('click', openSettings);
 $('#oct-down').addEventListener('click', () => { settings.manualOctave = Math.max(1, settings.manualOctave - 1); save(); buildSettings(); });
 $('#oct-up').addEventListener('click', () => { settings.manualOctave = Math.min(5, settings.manualOctave + 1); save(); buildSettings(); });
-$$('.seg button').forEach((b) => b.addEventListener('click', () => { settings.intervalMode = b.dataset.mode; save(); buildSettings(); }));
+$$('#interval-seg button').forEach((b) => b.addEventListener('click', () => { settings.intervalMode = b.dataset.mode; save(); buildSettings(); }));
+$$('#sound-seg button').forEach((b) => b.addEventListener('click', () => {
+  settings.sound = b.dataset.sound; save();
+  unlockAll();
+  drone.setSound(settings.sound);
+  buildSettings();
+}));
+$('#brightness').addEventListener('input', (e) => { settings.brightness = +e.target.value; drone.setBrightness(settings.brightness); save(); });
 $('#quantize').addEventListener('change', (e) => { settings.quantize = e.target.checked; save(); });
 $('#sample-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) useCustomFile(f); e.target.value = ''; });
 $('#sample-reset').addEventListener('click', resetSample);

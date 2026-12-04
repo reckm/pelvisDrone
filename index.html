@@ -73,7 +73,7 @@
     </section>
     <section class="field">
       <h3>Start-Intervall</h3>
-      <div class="seg" role="radiogroup">
+      <div id="interval-seg" class="seg" role="radiogroup">
         <button data-mode="fixed" role="radio">fix</button>
         <button data-mode="random" role="radio">zufällig</button>
       </div>
@@ -88,10 +88,24 @@
     </section>
     <section class="field">
       <h3>Klang</h3>
-      <p class="hint" id="sample-status"></p>
-      <div class="btn-row">
-        <label class="small-btn">eigenes Sample<input id="sample-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" hidden></label>
-        <button id="sample-reset" class="small-btn">Klavier</button>
+      <div id="sound-seg" class="seg" role="radiogroup">
+        <button data-sound="grain" role="radio">körnig</button>
+        <button data-sound="steady" role="radio">ruhig</button>
+      </div>
+      <div id="grain-opts" class="sound-opts">
+        <p class="hint" id="sample-status"></p>
+        <div class="btn-row">
+          <label class="small-btn">eigenes Sample<input id="sample-file" type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.flac" hidden></label>
+          <button id="sample-reset" class="small-btn">Klavier</button>
+        </div>
+      </div>
+      <div id="steady-opts" class="sound-opts">
+        <p class="hint">stehender Sägezahn, ohne Bewegung</p>
+        <label class="bright">
+          <span>dunkel</span>
+          <input id="brightness" type="range" min="0" max="1" step="0.01" aria-label="Helligkeit">
+          <span>hell</span>
+        </label>
       </div>
     </section>
     <p class="hint small" id="app-info"></p>

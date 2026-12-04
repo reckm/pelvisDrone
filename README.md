@@ -38,6 +38,7 @@ Keine Texte, nur Zeichen:
 - **Oben** stehen beide Töne: das Intervall kursiv oben, der Grundton gross darunter.
 - **Im Portal** zeichnen die zwei Töne zusammen eine Lissajous-Figur: einfache Verhältnisse (Oktave, Quinte) ergeben ruhige Schleifen, dissonante unruhige.
 - **Drei Punkte oben rechts**: Grundton von Hand wählen, Start-Intervall (fix oder zufällig), Quantisieren, Klang.
+- **Klang**: *körnig* (Standard) ist der granulare Klavier-Drone, lebendig und flirrend. *ruhig* ist ein stehender Sägezahn durch einen sanften Tiefpass, ohne jede Bewegung, gut zum stabilen Mitsingen. Der Regler *dunkel–hell* stellt den Filter ein: ganz links fast ein Sinus, ganz rechts ein offener Sägezahn. Der Filter folgt der Tonhöhe, jede Lage klingt also gleich hell, und die Lautstärke wird ausgeglichen. Umschalten geht auch während der Ton läuft (weiche Überblendung).
 - Unten: Lautstärke. Am Mac: Pfeiltasten und Leertaste.
 
 ## Klang austauschen
@@ -54,6 +55,7 @@ Freie Quellen für Klavier-Einzeltöne: z. B. die University of Iowa Electronic 
 | Datei | Inhalt |
 |---|---|
 | `js/granular.js` | Granular-Engine: Körner 80–150 ms, Hann-Hüllkurve, zufällige Position im Ausklang, Lautheit pro Korn normalisiert, Gleiten bei Tonwechsel |
+| `js/steady.js` | Ruhiger Klang: Sägezahn durch zwei Butterworth-Tiefpässe, Grenzfrequenz als Vielfaches des Grundtons, Lautheit ausgeglichen |
 | `js/pitch.js` | YIN-Tonhöhenerkennung (Mikrofon und Sample-Grundton) |
 | `js/app.js` | Oberfläche (Portal, Spirale, Gesten), Ablauf, Einstellungen (localStorage), Stummschalter, Wake Lock |
 | `fonts/` | IM Fell English (SIL Open Font License), lokal für den Offline-Betrieb |
