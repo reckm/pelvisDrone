@@ -38,6 +38,7 @@ Keine Texte, nur Zeichen:
 - **Oben** stehen beide Töne: das Intervall kursiv oben, der Grundton gross darunter.
 - **Im Portal** zeichnen die zwei Töne zusammen eine Lissajous-Figur: einfache Verhältnisse (Oktave, Quinte) ergeben ruhige Schleifen, dissonante unruhige.
 - **Drei Punkte oben rechts**: Grundton von Hand wählen, Start-Intervall (fix oder zufällig), Quantisieren, Klang.
+- **Rein stimmen** (Schalter): Der obere Ton steht in einem reinen Frequenzverhältnis zum Grundton (Quinte 3:2, grosse Terz 5:4, kleine Terz 6:5 …) statt gleichstufig. Dann schweben die zwei Töne nicht gegeneinander. Oben steht beim Intervall die Abweichung in Cent (z. B. g3 −14).
 - **Klang**: *körnig* (Standard) ist der granulare Klavier-Drone, lebendig und flirrend. *ruhig* ist ein stehender Sägezahn durch einen sanften Tiefpass, ohne jede Bewegung, gut zum stabilen Mitsingen. Der Regler *dunkel–hell* stellt den Filter ein: ganz links fast ein Sinus, ganz rechts ein offener Sägezahn. Der Filter folgt der Tonhöhe, jede Lage klingt also gleich hell, und die Lautstärke wird ausgeglichen. Umschalten geht auch während der Ton läuft (weiche Überblendung).
 - Unten: Lautstärke. Am Mac: Pfeiltasten und Leertaste.
 
@@ -69,4 +70,4 @@ Diese Punkte lassen sich nur am Gerät testen:
 
 - **Stummschalter**: Ab iOS 17 wird `navigator.audioSession.type = 'playback'` gesetzt, ältere iOS nutzen ein stilles `<audio>`-Element. Prüfen, ob der Drone im Lautlos-Modus hörbar ist.
 - **Nach dem Singen**: iOS schaltet bei Mikrofonbetrieb manchmal auf den Hörer (leise). Die App stoppt das Mikrofon und setzt danach wieder auf Wiedergabe. Prüfen, ob der Drone danach über den Lautsprecher in normaler Lautstärke kommt.
-- **Bildschirm wach**: Wake Lock API, Fallback mit stummem Video. In der Homescreen-App funktioniert Wake Lock erst ab iOS 18.4 zuverlässig.
+- **Bildschirm wach**: Die App hält den Bildschirm an, solange sie offen ist (Wake Lock API, wird bei jeder Berührung und nach jeder Freigabe neu angefordert; Fallback mit stummem Video). In der Homescreen-App funktioniert Wake Lock erst ab iOS 18.4 zuverlässig.

@@ -1,7 +1,7 @@
 import { Drone, midiToFreq, freqToMidi } from './granular.js';
 import { listen, detectBufferPitch } from './pitch.js';
 
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.3.0';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -28,7 +28,7 @@ function noteHTML(m, withCents) {
 const noteText = (m) => { const n = Math.round(m); return NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); };
 
 // ---------- Einstellungen ----------
-const DEFAULTS = { intervalMode: 'fixed', fixedInterval: 12, quantize: true, volume: 0.7, manualOctave: 3, sound: 'grain', brightness: 0.5 };
+const DEFAULTS = { intervalMode: 'fixed', fixedInterval: 12, quantize: true, volume: 0.7, manualOctave: 3, sound: 'grain', brightness: 0.5, just: false };
 const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('drone.settings') || '{}') }; }
   catch { return { ...DEFAULTS }; }
@@ -64,24 +64,32 @@ function bypassSilentSwitch() {
   silentEl.play().catch(() => {});
 }
 
-let wakeLock = null, wantAwake = false;
+// Der Bildschirm bleibt an, solange die App offen ist.
+// iOS lehnt die Sperre ohne Tipp oft ab oder gibt sie beim Umschalten aufs Mikrofon wieder frei:
+// darum bei jeder Berührung, nach jeder Freigabe und beim Zurückkehren erneut anfordern.
+let wakeLock = null, wakePending = false;
 const keepVideo = $('#keepawake');
-async function setAwake(on) {
-  wantAwake = on;
-  if (!on) { wakeLock?.release().catch(() => {}); wakeLock = null; keepVideo.pause(); return; }
-  if (wakeLock) return;
+async function keepAwake() {
+  if (document.hidden || wakeLock || wakePending) return;
   if ('wakeLock' in navigator) {
+    wakePending = true;
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      const lock = await navigator.wakeLock.request('screen');
+      wakeLock = lock;
+      lock.addEventListener('release', () => {
+        if (wakeLock === lock) wakeLock = null;
+        if (!document.hidden) keepAwake();
+      });
+      keepVideo.pause();
       return;
-    } catch {}
+    } catch {} finally { wakePending = false; }
   }
+  // Rückfall (ältere iOS, oder Sperre abgelehnt): stummes Video in Schleife
   keepVideo.play().catch(() => {});
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && wantAwake) setAwake(true);
-});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+for (const ev of ['touchend', 'click']) document.addEventListener(ev, keepAwake, { capture: true });
+keepAwake();
 
 // ---------- Samples ----------
 const USER_CACHE = 'drone-user';
@@ -240,7 +248,8 @@ function render() {
   app.classList.toggle('paused', has && !drone.playing);
   if (has && !state.listening) {
     $('#tone-lower').innerHTML = noteHTML(state.baseMidi, !state.quantized);
-    $('#tone-upper').innerHTML = noteHTML(state.baseMidi + state.interval, false);
+    // rein gestimmt: Abweichung von der gleichstufigen Stimmung in Cent anzeigen
+    $('#tone-upper').innerHTML = noteHTML(upperMidi(), settings.just);
   }
   renderNodes();
 }
@@ -253,9 +262,18 @@ function bump(dir) {
   }
 }
 
+// Oberer Ton: gleichstufig oder rein (einfaches Frequenzverhältnis zum Grundton, ohne Schwebung)
+function upperFreq() {
+  const lo = midiToFreq(state.baseMidi);
+  if (!settings.just) return midiToFreq(state.baseMidi + state.interval);
+  const [p, q] = RATIOS[state.interval];
+  return lo * p / q;
+}
+const upperMidi = () => freqToMidi(upperFreq());
+
 function applyFreqs(glide = true) {
   if (state.baseMidi === null) return;
-  drone.setFreqs(midiToFreq(state.baseMidi), midiToFreq(state.baseMidi + state.interval), glide);
+  drone.setFreqs(midiToFreq(state.baseMidi), upperFreq(), glide);
   render();
 }
 
@@ -274,7 +292,7 @@ async function begin(midi, quantized) {
   state.baseMidi = Math.max(MIN_MIDI, Math.min(MAX_MIDI, midi));
   state.quantized = quantized;
   state.interval = startInterval();
-  setAwake(true);
+  keepAwake();
   await samplesReady;
   if (drone.ctx.state !== 'running') drone.ctx.resume().catch(() => {});
   applyFreqs(false);
@@ -288,7 +306,7 @@ function play() {
   applyFreqs(false);
   drone.start();
   startLiss();
-  setAwake(true);
+  keepAwake();
   render();
 }
 
@@ -314,7 +332,7 @@ async function sing({ auto = false } = {}) {
   }
   if (auto && dlg.open) return;
   unlockAll();
-  setAwake(true);
+  keepAwake();
   if (drone.playing) drone.stop(0.3);
   const AC = window.AudioContext || window.webkitAudioContext;
   const lctx = new AC(); // im Tipp erzeugt, damit er auf iOS läuft
@@ -497,6 +515,7 @@ function buildSettings() {
     ig.appendChild(b);
   });
   $('#quantize').checked = settings.quantize;
+  $('#just').checked = settings.just;
   $$('#sound-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.sound === settings.sound)));
   $('#grain-opts').hidden = settings.sound !== 'grain';
   $('#steady-opts').hidden = settings.sound !== 'steady';
@@ -517,6 +536,7 @@ $$('#sound-seg button').forEach((b) => b.addEventListener('click', () => {
 }));
 $('#brightness').addEventListener('input', (e) => { settings.brightness = +e.target.value; drone.setBrightness(settings.brightness); save(); });
 $('#quantize').addEventListener('change', (e) => { settings.quantize = e.target.checked; save(); });
+$('#just').addEventListener('change', (e) => { settings.just = e.target.checked; save(); applyFreqs(true); });
 $('#sample-file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) useCustomFile(f); e.target.value = ''; });
 $('#sample-reset').addEventListener('click', resetSample);
 

@@ -86,6 +86,13 @@
       </div>
       <input id="quantize" type="checkbox" class="switch" aria-label="Quantisieren">
     </section>
+    <section class="field row">
+      <div>
+        <h3>Rein stimmen</h3>
+        <p class="hint">Intervall als reines Verhältnis (Quinte 3:2, Terz 5:4): die Töne stehen ohne Schwebung</p>
+      </div>
+      <input id="just" type="checkbox" class="switch" aria-label="Rein stimmen">
+    </section>
     <section class="field">
       <h3>Klang</h3>
       <div id="sound-seg" class="seg" role="radiogroup">
@@ -114,7 +121,7 @@
     </button>
   </dialog>
 
-  <video id="keepawake" src="media/keepawake.mp4" muted playsinline loop hidden></video>
+  <video id="keepawake" class="keepawake" src="media/keepawake.mp4" muted playsinline loop aria-hidden="true"></video>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -123,6 +123,8 @@ input[type=range] { flex: 1; height: 44px; accent-color: var(--apricot); backgro
 .seg button { flex: 1; padding: 9px; border-radius: 10px; font-size: 18px; font-style: italic; }
 .seg button[aria-checked=true] { background: var(--ember); }
 .ints[hidden], .sound-opts[hidden] { display: none; }
+/* unsichtbar, aber nicht versteckt: iOS hält den Bildschirm nur bei einem gerenderten Video wach */
+.keepawake { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .sound-opts { margin-top: 8px; }
 .bright { display: flex; align-items: center; gap: 12px; color: var(--dim); font-style: italic; font-size: 15px; margin-top: 4px; }
 .btn-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }

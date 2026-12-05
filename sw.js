@@ -1,6 +1,6 @@
 // Service Worker: cacht App und Samples, damit Drone offline läuft.
 // Bei Änderungen an Dateien VERSION erhöhen, damit neu geladen wird.
-const VERSION = 'drone-v6';
+const VERSION = 'drone-v7';
 const SHELL = [
   './',
   'index.html',
